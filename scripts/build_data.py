@@ -1,4 +1,5 @@
-"""Builds site/data/rues.geojson: one feature per street of Thoiry (78616), with its estimated mailboxes.
+"""Builds site/data/rues.geojson: the streets of Thoiry (78616) with their estimated mailboxes, and apart from them
+every address with BUILDING_MIN_BOXES mailboxes or more, so that a building can go to its own round.
 
 Sources, downloaded by scripts/download.sh into raw/:
 - raw/commune.geojson: outline of the commune (geo.api.gouv.fr)
@@ -27,6 +28,7 @@ INSEE = "78616"
 NEAREST_BUILDING_M = 25
 NEAREST_ADDRESS_M = 80
 SAME_PLACE_M = 3
+BUILDING_MIN_BOXES = 3
 
 LAT0 = math.radians(48.87)
 
@@ -103,6 +105,7 @@ def main():
         street_id = "_".join(row["id"].split("_")[:2])
         numero = (row["numero"] + (" " + row["rep"] if row["rep"] else "")).strip()
         addresses.append({
+            "id": row["id"],
             "street": street_id,
             "street_name": row["nom_voie"],
             "numero": "" if numero == "99999" else numero,
@@ -223,26 +226,51 @@ def main():
         else:
             geometry = {"type": "MultiPoint",
                         "coordinates": [[round(a["lon"], 6), round(a["lat"], 6)] for a in street_addresses]}
-        ordered = sorted(street_addresses, key=number_key)
+        buildings_here = sorted((a for a in street_addresses if a["boites"] >= BUILDING_MIN_BOXES), key=number_key)
+        houses = sorted((a for a in street_addresses if a["boites"] < BUILDING_MIN_BOXES), key=number_key)
+        for address in buildings_here:
+            point = [round(address["lon"], 6), round(address["lat"], 6)]
+            features.append({
+                "type": "Feature",
+                "geometry": {"type": "Point", "coordinates": point},
+                "properties": {
+                    "id": address["id"],
+                    "type": "immeuble",
+                    "nom": f"{address['numero']} {name}".strip(),
+                    "rue": name,
+                    "boites": address["boites"],
+                    "adresses": [{"n": address["numero"], "b": address["boites"]}],
+                    "centre": point,
+                },
+            })
+        if not houses:
+            continue
+        if not unique_lines:
+            geometry = {"type": "MultiPoint", "coordinates": [[round(a["lon"], 6), round(a["lat"], 6)] for a in houses]}
         features.append({
             "type": "Feature",
             "geometry": geometry,
             "properties": {
                 "id": street_id,
+                "type": "rue",
                 "nom": name,
-                "boites": sum(a["boites"] for a in street_addresses),
-                "adresses": [{"n": a["numero"], "b": a["boites"]} for a in ordered],
-                "centre": [round(sum(a["lon"] for a in street_addresses) / len(street_addresses), 6),
-                           round(sum(a["lat"] for a in street_addresses) / len(street_addresses), 6)],
+                "boites": sum(a["boites"] for a in houses),
+                "adresses": [{"n": a["numero"], "b": a["boites"]} for a in houses],
+                "immeubles": [a["numero"] for a in buildings_here],
+                "centre": [round(sum(a["lon"] for a in houses) / len(houses), 6),
+                           round(sum(a["lat"] for a in houses) / len(houses), 6)],
             },
         })
-    features.sort(key=lambda f: normalized(f["properties"]["nom"]))
+    features.sort(key=lambda f: (normalized(f["properties"].get("rue", f["properties"]["nom"])),
+                                 f["properties"]["type"] == "immeuble",
+                                 number_key({"numero": f["properties"]["adresses"][0]["n"]})))
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
     json.dump({"type": "FeatureCollection", "features": features}, open(OUT, "w", encoding="utf-8"),
               ensure_ascii=False, separators=(",", ":"))
     total = sum(f["properties"]["boites"] for f in features)
-    print(f"{len(features)} rues, {len(addresses)} adresses, {total} boîtes, "
+    print(f"{sum(1 for f in features if f['properties']['type'] == 'immeuble')} immeubles, "
+          f"{sum(1 for f in features if f['properties']['type'] == 'rue')} rues, {len(addresses)} adresses, {total} boîtes, "
           f"{sum(b['logements'] for b in buildings)} logements BD TOPO, {orphan_dwellings} logements non rattachés, "
           f"{sum(1 for f in features if f['geometry']['type'] == 'MultiPoint')} rues sans tracé")
 

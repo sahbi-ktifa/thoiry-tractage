@@ -89,11 +89,37 @@ function styleOf(streetId, highlighted) {
     };
 }
 
+function isBuilding(street) {
+    return street.type === 'immeuble';
+}
+
 function tooltipOf(street) {
     const owner = ownerOf(street.id);
-    return `<strong>${escapeHtml(street.nom)}</strong><br>${street.boites} boîte${street.boites > 1 ? 's' : ''}`
-        + ` · ${street.adresses.length} adresse${street.adresses.length > 1 ? 's' : ''}`
-        + (owner ? `<br>${escapeHtml(owner.name)}` : '<br><em>non attribuée</em>');
+    const detail = isBuilding(street)
+        ? `Immeuble · ${street.boites} boîtes`
+        : `${street.boites} boîte${street.boites > 1 ? 's' : ''} · ${street.adresses.length} adresse${street.adresses.length > 1 ? 's' : ''}`;
+    return `<strong>${escapeHtml(street.nom)}</strong><br>${detail}`
+        + (owner ? `<br>${escapeHtml(owner.name)}` : '<br><em>non attribué</em>');
+}
+
+function buildingIcon(street, highlighted) {
+    const owner = ownerOf(street.id);
+    return L.divIcon({
+        className: '',
+        html: `<div class="building-marker${highlighted ? ' building-marker--highlighted' : ''}${owner ? '' : ' building-marker--free'}"`
+            + ` style="background:${owner ? owner.color : FREE_COLOR}">${street.boites}</div>`,
+        iconSize: [28, 28],
+        iconAnchor: [14, 14],
+    });
+}
+
+function refreshLayer(street, highlighted) {
+    const layer = layerById.get(street.id);
+    if (isBuilding(street)) {
+        layer.setIcon(buildingIcon(street, highlighted));
+    } else {
+        layer.setStyle(styleOf(street.id, highlighted));
+    }
 }
 
 function streetLayer(feature, interactive) {
@@ -108,11 +134,13 @@ function buildMap() {
     L.tileLayer(PLAN_IGN, {maxZoom: 19, attribution: ATTRIBUTION}).addTo(map);
     const all = L.featureGroup();
     for (const street of streets) {
-        const layer = streetLayer(street.feature, true);
-        layer.bindTooltip(() => tooltipOf(street), {sticky: true});
+        const layer = isBuilding(street)
+            ? L.marker([street.centre[1], street.centre[0]], {icon: buildingIcon(street, false), zIndexOffset: 1000})
+            : streetLayer(street.feature, true);
+        layer.bindTooltip(() => tooltipOf(street), {sticky: !isBuilding(street)});
         layer.on('click', () => toggleStreet(street.id));
-        layer.on('mouseover', () => layer.setStyle(styleOf(street.id, true)));
-        layer.on('mouseout', () => layer.setStyle(styleOf(street.id, false)));
+        layer.on('mouseover', () => refreshLayer(street, true));
+        layer.on('mouseout', () => refreshLayer(street, false));
         layer.addTo(all);
         layerById.set(street.id, layer);
     }
@@ -123,8 +151,18 @@ function buildMap() {
 function renderSummary() {
     const total = streets.reduce((sum, s) => sum + s.boites, 0);
     const assigned = state.persons.reduce((sum, p) => sum + boxesOf(p), 0);
+    const buildings = streets.filter(isBuilding).length;
     document.getElementById('summary').textContent =
-        `${streets.length} rues · ${total} boîtes estimées · ${total - assigned} encore à attribuer`;
+        `${streets.length - buildings} rues · ${buildings} immeubles · ${total} boîtes · ${total - assigned} encore à attribuer`;
+}
+
+function partsOf(person) {
+    const buildings = person.streets.filter((id) => isBuilding(streetById.get(id))).length;
+    const roads = person.streets.length - buildings;
+    const text = [];
+    if (roads) text.push(`${roads} rue${roads > 1 ? 's' : ''}`);
+    if (buildings) text.push(`${buildings} immeuble${buildings > 1 ? 's' : ''}`);
+    return text.join(' · ') || 'rien';
 }
 
 function renderPersons() {
@@ -136,14 +174,14 @@ function renderPersons() {
         item.style.setProperty('--color', person.color);
         item.innerHTML = `<span class="person__dot"></span>
             <span class="person__name">${escapeHtml(person.name)}</span>
-            <span class="person__count">${person.streets.length} rue${person.streets.length > 1 ? 's' : ''} · ${boxesOf(person)} boîtes</span>
+            <span class="person__count">${partsOf(person)} · ${boxesOf(person)} boîtes</span>
             <button type="button" data-action="order" title="Classer les rues par proximité">⇅</button>
             <button type="button" data-action="print" title="Imprimer sa feuille">🖨</button>
             <button type="button" data-action="delete" title="Supprimer">✕</button>`;
         item.addEventListener('click', (event) => {
             const action = event.target.dataset.action;
             if (action === 'delete') {
-                if (!confirm(`Supprimer ${person.name} ? Ses rues redeviendront libres.`)) return;
+                if (!confirm(`Supprimer ${person.name} ? Ses rues et immeubles redeviendront libres.`)) return;
                 state.persons = state.persons.filter((p) => p !== person);
                 if (state.activeId === person.id) state.activeId = state.persons[0]?.id || null;
             } else if (action === 'order') {
@@ -161,7 +199,7 @@ function renderPersons() {
     }
     const person = activePerson();
     document.getElementById('hint').textContent = person
-        ? `Cliquez sur une rue (carte ou liste) pour l’attribuer à ${person.name}, ou la lui retirer.`
+        ? `Cliquez sur une rue ou un immeuble (carte ou liste) pour l’attribuer à ${person.name}, ou le lui retirer.`
         : (state.persons.length ? 'Choisissez une personne.' : 'Ajoutez les personnes qui distribuent.');
 }
 
@@ -188,7 +226,7 @@ function renderStreets() {
             ? '<button type="button" data-move="-1" title="Monter">↑</button><button type="button" data-move="1" title="Descendre">↓</button>'
             : '';
         item.innerHTML = `<span class="street__dot"></span>
-            <span class="street__name">${escapeHtml(street.nom)}${owner ? `<br><span class="street__owner">${escapeHtml(owner.name)}</span>` : ''}</span>
+            <span class="street__name">${isBuilding(street) ? '🏢 ' : ''}${escapeHtml(street.nom)}${owner ? `<br><span class="street__owner">${escapeHtml(owner.name)}</span>` : ''}</span>
             ${moves}<span class="street__boxes">${street.boites}</span>`;
         item.addEventListener('click', (event) => {
             const move = Number(event.target.dataset.move);
@@ -203,14 +241,14 @@ function renderStreets() {
             }
             toggleStreet(street.id);
         });
-        item.addEventListener('mouseenter', () => layerById.get(street.id).setStyle(styleOf(street.id, true)));
-        item.addEventListener('mouseleave', () => layerById.get(street.id).setStyle(styleOf(street.id, false)));
+        item.addEventListener('mouseenter', () => refreshLayer(street, true));
+        item.addEventListener('mouseleave', () => refreshLayer(street, false));
         list.appendChild(item);
     }
 }
 
 function renderMap() {
-    for (const street of streets) layerById.get(street.id).setStyle(styleOf(street.id, false));
+    for (const street of streets) refreshLayer(street, false);
 }
 
 function render() {
@@ -221,17 +259,21 @@ function render() {
 }
 
 function addressesText(street) {
+    if (isBuilding(street)) return `Immeuble : ${street.boites} boîtes à cette adresse`;
     const numbered = street.adresses.filter((a) => a.n);
     const parts = numbered.map((a) => (a.b > 1 ? `${a.n} (${a.b})` : a.n));
     const unnumbered = street.adresses.length - numbered.length;
     if (unnumbered) parts.push(`${unnumbered} sans numéro`);
-    return parts.join(', ');
+    const apart = street.immeubles?.length
+        ? ` · sans le${street.immeubles.length > 1 ? 's' : ''} n° ${street.immeubles.join(', ')} (immeuble${street.immeubles.length > 1 ? 's' : ''} compté${street.immeubles.length > 1 ? 's' : ''} à part)`
+        : '';
+    return parts.join(', ') + apart;
 }
 
 function printSheets(persons) {
     const withStreets = persons.filter((p) => p.streets.length);
     if (!withStreets.length) {
-        alert('Aucune rue attribuée à imprimer.');
+        alert('Rien n’est attribué à imprimer.');
         return;
     }
     const container = document.getElementById('sheets');
@@ -244,13 +286,13 @@ function printSheets(persons) {
         sheet.className = 'sheet';
         const rows = person.streets.map((id, index) => {
             const street = streetById.get(id);
-            return `<tr><td>${index + 1}</td><td><strong>${escapeHtml(street.nom)}</strong><br>${escapeHtml(addressesText(street))}</td>
+            return `<tr><td>${index + 1}</td><td><strong>${isBuilding(street) ? '🏢 ' : ''}${escapeHtml(street.nom)}</strong><br>${escapeHtml(addressesText(street))}</td>
                 <td class="num">${street.boites}</td><td><div class="done"></div></td></tr>`;
         }).join('');
         sheet.innerHTML = `<h2>Tournée de ${escapeHtml(person.name)}</h2>
-            <p class="sheet__total"><strong>${boxesOf(person)} boîtes aux lettres</strong> · ${person.streets.length} rues · Thoiry · ${printDate}</p>
+            <p class="sheet__total"><strong>${boxesOf(person)} boîtes aux lettres</strong> · ${partsOf(person)} · Thoiry · ${printDate}</p>
             <div class="sheet__map"></div>
-            <table><thead><tr><th>#</th><th>Rue et numéros (boîtes si plus d’une)</th><th>Boîtes</th><th>Fait</th></tr></thead>
+            <table><thead><tr><th>#</th><th>Rue ou immeuble, numéros (boîtes si plus d’une)</th><th>Boîtes</th><th>Fait</th></tr></thead>
             <tbody>${rows}</tbody></table>
             <p class="sheet__note">Nombre de boîtes estimé à partir des logements recensés (IGN BD TOPO) et des adresses (BAN).</p>`;
         container.appendChild(sheet);

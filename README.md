@@ -31,6 +31,7 @@ python3 scripts/build_data.py   # calcule les boîtes par rue
 
 - **Adresses** : Base Adresse Nationale (adresse.data.gouv.fr).
 - **Logements par bâtiment et tracé des rues** : IGN BD TOPO (data.geopf.fr).
+- **Immeubles** : une adresse de 3 boîtes ou plus devient un point « immeuble » sur la carte, attribuable à part ; ses boîtes ne comptent plus dans sa rue.
 - **Calcul** : les logements d'un bâtiment sont répartis entre les adresses qu'il contient ; une adresse sans bâtiment ou sans logement recensé compte une boîte ; les logements d'un bâtiment sans adresse vont à l'adresse la plus proche (80 m au plus).
 
 C'est une estimation : logements vacants, commerces ou boîtes groupées peuvent la faire varier de quelques unités par rue.

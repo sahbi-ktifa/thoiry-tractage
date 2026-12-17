@@ -215,6 +215,30 @@ button.danger {
     flex: 1;
 }
 
+.building-marker {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border: 2px solid #fff;
+    border-radius: 6px;
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+    cursor: pointer;
+}
+
+.building-marker--free {
+    opacity: 0.85;
+}
+
+.building-marker--highlighted {
+    transform: scale(1.25);
+    border-color: #1f2933;
+}
+
 .street-label {
     padding: 1px 4px;
     font-size: 11px;
