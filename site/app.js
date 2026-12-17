@@ -259,11 +259,7 @@ function render() {
 }
 
 function addressesText(street) {
-    if (isBuilding(street)) {
-        return street.entrees?.length
-            ? `Immeuble à plusieurs entrées : ${street.boites} boîtes en tout`
-            : `Immeuble : ${street.boites} boîtes à cette adresse`;
-    }
+    if (isBuilding(street)) return `Immeuble : ${street.boites} boîtes à cette adresse`;
     const numbered = street.adresses.filter((a) => a.n);
     const parts = numbered.map((a) => (a.b > 1 ? `${a.n} (${a.b})` : a.n));
     const unnumbered = street.adresses.length - numbered.length;
