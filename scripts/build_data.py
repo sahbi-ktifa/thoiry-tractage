@@ -155,6 +155,7 @@ def main():
             owner = next((a for coords, a in parcel_of_address if point_in_multipolygon(lon, lat, coords)), None)
             if owner is not None:
                 owner["boites"] += building["logements"]
+                owner.setdefault("buildings", []).append((lon, lat))
                 continue
             bx, by = xy(lon, lat)
             nearest = min(addresses, key=lambda a: math.dist(xy(a["lon"], a["lat"]), (bx, by)))
@@ -164,6 +165,10 @@ def main():
                 orphan_dwellings += building["logements"]
     for address in addresses:
         address["boites"] = max(address["boites"], 1)
+        # The BAN puts such an address at the middle of its parcel, often in a field: show it among its buildings.
+        if address.get("buildings"):
+            address["lon"] = sum(c[0] for c in address["buildings"]) / len(address["buildings"])
+            address["lat"] = sum(c[1] for c in address["buildings"]) / len(address["buildings"])
 
     sections_by_street = defaultdict(list)
     sections_by_name = defaultdict(list)
