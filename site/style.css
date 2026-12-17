@@ -51,6 +51,17 @@ button.danger {
     padding: 14px 16px 6px;
 }
 
+.panel__brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.panel__logo {
+    height: 56px;
+    width: auto;
+}
+
 .panel__header h1 {
     margin: 0;
     font-size: 20px;
