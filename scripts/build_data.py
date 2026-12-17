@@ -26,6 +26,7 @@ OUT = ROOT / "site" / "data" / "rues.geojson"
 INSEE = "78616"
 NEAREST_BUILDING_M = 25
 NEAREST_ADDRESS_M = 80
+SAME_PLACE_M = 3
 
 LAT0 = math.radians(48.87)
 
@@ -109,8 +110,24 @@ def main():
             "lon": float(row["lon"]),
             "lat": float(row["lat"]),
             "on_parcel": row["type_position"] == "parcelle",
+            "old_name": row["source_nom_voie"] == "cadastre",
             "boites": 0,
         })
+
+    # A street name taken from the old cadastre sometimes repeats a current address at the same spot.
+    alias_of_street = {}
+    kept = []
+    for address in addresses:
+        here = xy(address["lon"], address["lat"])
+        twin = address["old_name"] and next(
+            (a for a in addresses if a["street"] != address["street"] and not a["old_name"]
+             and math.dist(xy(a["lon"], a["lat"]), here) <= SAME_PLACE_M), None)
+        if twin:
+            alias_of_street[address["street"]] = twin["street"]
+            print(f"doublon ignoré : {address['numero']} {address['street_name']} = {twin['numero']} {twin['street_name']}")
+        else:
+            kept.append(address)
+    addresses = kept
 
     buildings = []
     for feature in json.load(open(RAW / "batiment.json"))["features"]:
@@ -192,6 +209,9 @@ def main():
     for street_id, street_addresses in by_street.items():
         name = street_addresses[0]["street_name"]
         lines = sections_by_street.get(street_id) or sections_by_name.get(normalized(name))
+        for alias, target in alias_of_street.items():
+            if not lines and target == street_id and alias not in by_street:
+                lines = sections_by_street.get(alias)
         unique_lines = []
         for group in lines or []:
             for line in group:
