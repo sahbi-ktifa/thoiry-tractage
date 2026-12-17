@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Tournées de tractage — Thoiry</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+          integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+    <aside class="panel">
+        <header class="panel__header">
+            <h1>Tractage à Thoiry</h1>
+            <p class="panel__summary" id="summary"></p>
+        </header>
+
+        <section class="block">
+            <h2>Personnes</h2>
+            <form class="add-person" id="add-person">
+                <input type="text" id="person-name" placeholder="Prénom" aria-label="Prénom" required>
+                <button type="submit">Ajouter</button>
+            </form>
+            <ul class="persons" id="persons"></ul>
+            <p class="hint" id="hint"></p>
+        </section>
+
+        <section class="block block--grow">
+            <div class="streets__toolbar">
+                <h2>Rues</h2>
+                <select id="street-filter" aria-label="Filtrer les rues">
+                    <option value="all">Toutes</option>
+                    <option value="free">Non attribuées</option>
+                    <option value="active">De la personne choisie</option>
+                </select>
+                <select id="street-sort" aria-label="Trier les rues">
+                    <option value="name">Nom</option>
+                    <option value="boxes">Boîtes</option>
+                </select>
+            </div>
+            <input type="search" id="street-search" placeholder="Chercher une rue" aria-label="Chercher une rue">
+            <ul class="streets" id="streets"></ul>
+        </section>
+
+        <footer class="panel__footer">
+            <button type="button" id="print-all">Imprimer toutes les feuilles</button>
+            <button type="button" id="export">Exporter</button>
+            <label class="file-button">Importer<input type="file" id="import" accept="application/json"></label>
+            <button type="button" id="reset" class="danger">Tout effacer</button>
+        </footer>
+    </aside>
+    <main class="map" id="map"></main>
+</div>
+
+<div class="print" id="print">
+    <div class="print__toolbar">
+        <button type="button" id="print-now">Imprimer / enregistrer en PDF</button>
+        <button type="button" id="print-close">Fermer l’aperçu</button>
+        <span>Pour un PDF, choisissez « Enregistrer au format PDF » comme imprimante.</span>
+    </div>
+    <div id="sheets"></div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="app.js"></script>
+</body>
+</html>
