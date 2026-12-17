@@ -29,6 +29,7 @@ NEAREST_BUILDING_M = 25
 NEAREST_ADDRESS_M = 80
 SAME_PLACE_M = 3
 BUILDING_MIN_BOXES = 5
+BUILDING_MIN_BOXES_PER_ENTRANCE = 2
 
 LAT0 = math.radians(48.87)
 
@@ -151,6 +152,7 @@ def main():
             address["boites"] = 1
         else:
             holder["addresses"].append(address)
+            address["holder"] = holder
 
     parcel_of_address = []
     for feature in json.load(open(RAW / "parcelles.json"))["features"]:
@@ -204,6 +206,17 @@ def main():
                 if p[key]:
                     sections_by_name[normalized(p[key])].append(line)
 
+    # A building with several entrances is one building: its mailboxes are summed over its addresses. A row of
+    # terraced houses, drawn as one building by the IGN, has about one mailbox per entrance and stays in its street.
+    by_place = defaultdict(list)
+    for address in addresses:
+        by_place[id(address["holder"]) if "holder" in address else address["id"]].append(address)
+    building_groups = [group for group in by_place.values()
+                       if sum(a["boites"] for a in group) >= max(BUILDING_MIN_BOXES, BUILDING_MIN_BOXES_PER_ENTRANCE * len(group))]
+    for group in building_groups:
+        for address in group:
+            address["in_building"] = True
+
     by_street = defaultdict(list)
     for address in addresses:
         by_street[address["street"]].append(address)
@@ -226,23 +239,8 @@ def main():
         else:
             geometry = {"type": "MultiPoint",
                         "coordinates": [[round(a["lon"], 6), round(a["lat"], 6)] for a in street_addresses]}
-        buildings_here = sorted((a for a in street_addresses if a["boites"] >= BUILDING_MIN_BOXES), key=number_key)
-        houses = sorted((a for a in street_addresses if a["boites"] < BUILDING_MIN_BOXES), key=number_key)
-        for address in buildings_here:
-            point = [round(address["lon"], 6), round(address["lat"], 6)]
-            features.append({
-                "type": "Feature",
-                "geometry": {"type": "Point", "coordinates": point},
-                "properties": {
-                    "id": address["id"],
-                    "type": "immeuble",
-                    "nom": f"{address['numero']} {name}".strip(),
-                    "rue": name,
-                    "boites": address["boites"],
-                    "adresses": [{"n": address["numero"], "b": address["boites"]}],
-                    "centre": point,
-                },
-            })
+        buildings_here = sorted((a for a in street_addresses if a.get("in_building")), key=number_key)
+        houses = sorted((a for a in street_addresses if not a.get("in_building")), key=number_key)
         if not houses:
             continue
         if not unique_lines:
@@ -259,6 +257,30 @@ def main():
                 "immeubles": [a["numero"] for a in buildings_here],
                 "centre": [round(sum(a["lon"] for a in houses) / len(houses), 6),
                            round(sum(a["lat"] for a in houses) / len(houses), 6)],
+            },
+        })
+    for group in building_groups:
+        entrances = defaultdict(list)
+        for address in sorted(group, key=number_key):
+            entrances[address["street_name"]].append(address["numero"])
+        streets_first = sorted(entrances, key=lambda street: -len(entrances[street]))
+        names = [f"{', '.join(n for n in entrances[street] if n)} {street}".strip() for street in streets_first]
+        holder = group[0].get("holder")
+        lon, lat = centroid(holder["coords"]) if holder else (group[0]["lon"], group[0]["lat"])
+        point = [round(lon, 6), round(lat, 6)]
+        first = next(a for a in sorted(group, key=number_key) if a["street_name"] == streets_first[0])
+        features.append({
+            "type": "Feature",
+            "geometry": {"type": "Point", "coordinates": point},
+            "properties": {
+                "id": first["id"],
+                "type": "immeuble",
+                "nom": " · ".join(names),
+                "rue": streets_first[0],
+                "boites": sum(a["boites"] for a in group),
+                "adresses": [{"n": first["numero"], "b": sum(a["boites"] for a in group)}],
+                "entrees": names if len(group) > 1 else [],
+                "centre": point,
             },
         })
     features.sort(key=lambda f: (normalized(f["properties"].get("rue", f["properties"]["nom"])),
