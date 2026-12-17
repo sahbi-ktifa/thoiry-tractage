@@ -11,4 +11,5 @@ gunzip -c adresses-78.csv.gz | awk -F';' 'NR==1 || $7 == "78616"' > ban.csv
 for layer in batiment troncon_de_route; do
   curl -sf "https://data.geopf.fr/wfs/ows?service=WFS&version=2.0.0&request=GetFeature&typeName=BDTOPO_V3:$layer&srsName=EPSG:4326&outputFormat=application/json&count=5000&bbox=$BBOX" -o "$layer.json"
 done
+curl -sf "https://cadastre.data.gouv.fr/bundler/cadastre-etalab/communes/78616/geojson/parcelles" | gunzip -c > parcelles.json
 echo "Données téléchargées dans raw/"

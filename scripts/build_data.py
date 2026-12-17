@@ -5,9 +5,11 @@ Sources, downloaded by scripts/download.sh into raw/:
 - raw/ban.csv: addresses of the commune (Base Adresse Nationale)
 - raw/batiment.json: buildings with nombre_de_logements (IGN BD TOPO)
 - raw/troncon_de_route.json: road sections linked to BAN streets (IGN BD TOPO)
+- raw/parcelles.json: cadastral parcels (cadastre Etalab)
 
 A building's dwellings are shared between the addresses inside it. An address with no building, or in a building
-with no dwelling count, counts one mailbox. Dwellings of a building without address go to the nearest address.
+with no dwelling count, counts one mailbox. Dwellings of a building without address go to the address placed on the
+whole parcel holding it (a farm, an estate), else to the nearest address.
 """
 
 import csv
@@ -106,6 +108,7 @@ def main():
             "lieu_dit": row["nom_ld"],
             "lon": float(row["lon"]),
             "lat": float(row["lat"]),
+            "on_parcel": row["type_position"] == "parcelle",
             "boites": 0,
         })
 
@@ -129,6 +132,14 @@ def main():
         else:
             holder["addresses"].append(address)
 
+    parcel_of_address = []
+    for feature in json.load(open(RAW / "parcelles.json"))["features"]:
+        geometry = feature["geometry"]
+        coords = geometry["coordinates"] if geometry["type"] == "MultiPolygon" else [geometry["coordinates"]]
+        for address in addresses:
+            if address["on_parcel"] and point_in_multipolygon(address["lon"], address["lat"], coords):
+                parcel_of_address.append((coords, address))
+
     orphan_dwellings = 0
     for building in buildings:
         if building["addresses"]:
@@ -141,6 +152,10 @@ def main():
                     address["boites"] = max(address["boites"], 1)
         elif building["logements"] > 0:
             lon, lat = centroid(building["coords"])
+            owner = next((a for coords, a in parcel_of_address if point_in_multipolygon(lon, lat, coords)), None)
+            if owner is not None:
+                owner["boites"] += building["logements"]
+                continue
             bx, by = xy(lon, lat)
             nearest = min(addresses, key=lambda a: math.dist(xy(a["lon"], a["lat"]), (bx, by)))
             if math.dist(xy(nearest["lon"], nearest["lat"]), (bx, by)) <= NEAREST_ADDRESS_M:
