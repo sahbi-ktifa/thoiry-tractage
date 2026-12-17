@@ -24,6 +24,7 @@ from pathlib import Path
 ROOT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent
 RAW = ROOT / "raw"
 OUT = ROOT / "site" / "data" / "rues.geojson"
+CORRECTIONS = ROOT / "corrections.json"
 INSEE = "78616"
 NEAREST_BUILDING_M = 25
 NEAREST_ADDRESS_M = 80
@@ -208,6 +209,11 @@ def main():
     for address in addresses:
         by_street[address["street"]].append(address)
 
+    counted_on_site = json.load(open(CORRECTIONS, encoding="utf-8"))["rues"]
+    unknown = set(counted_on_site) - {a[0]["street_name"] for a in by_street.values()}
+    if unknown:
+        raise SystemExit(f"corrections.json : rue inconnue {sorted(unknown)}")
+
     features = []
     for street_id, street_addresses in by_street.items():
         name = street_addresses[0]["street_name"]
@@ -254,7 +260,8 @@ def main():
                 "id": street_id,
                 "type": "rue",
                 "nom": name,
-                "boites": sum(a["boites"] for a in houses),
+                "boites": counted_on_site.get(name, sum(a["boites"] for a in houses)),
+                "compte_terrain": name in counted_on_site,
                 "adresses": [{"n": a["numero"], "b": a["boites"]} for a in houses],
                 "immeubles": [a["numero"] for a in buildings_here],
                 "centre": [round(sum(a["lon"] for a in houses) / len(houses), 6),

@@ -267,7 +267,8 @@ function addressesText(street) {
     const apart = street.immeubles?.length
         ? ` · sans le${street.immeubles.length > 1 ? 's' : ''} n° ${street.immeubles.join(', ')} (immeuble${street.immeubles.length > 1 ? 's' : ''} compté${street.immeubles.length > 1 ? 's' : ''} à part)`
         : '';
-    return parts.join(', ') + apart;
+    const onSite = street.compte_terrain ? ` · ${street.boites} boîtes comptées sur place` : '';
+    return parts.join(', ') + apart + onSite;
 }
 
 function printSheets(persons) {

@@ -34,4 +34,6 @@ python3 scripts/build_data.py   # calcule les boîtes par rue
 - **Immeubles** : une adresse de 5 boîtes ou plus devient un point « immeuble » sur la carte, attribuable à part ; ses boîtes ne comptent plus dans sa rue.
 - **Calcul** : les logements d'un bâtiment sont répartis entre les adresses qu'il contient ; une adresse sans bâtiment ou sans logement recensé compte une boîte ; les logements d'un bâtiment sans adresse vont à l'adresse la plus proche (80 m au plus).
 
+Quand on a compté les boîtes d'une rue sur place, on note son total dans `corrections.json` ; il remplace l'estimation à la prochaine génération des données.
+
 C'est une estimation : logements vacants, commerces ou boîtes groupées peuvent la faire varier de quelques unités par rue.
