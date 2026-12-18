@@ -36,4 +36,6 @@ python3 scripts/build_data.py   # calcule les boîtes par rue
 
 Quand on a compté les boîtes d'une rue sur place, on note son total dans `corrections.json` ; il remplace l'estimation à la prochaine génération des données.
 
+Une rue trop longue pour une seule personne se découpe en tronçons : on note dans `troncons.json` le nombre de tronçons voulu. La rue n'est coupée qu'aux carrefours avec une route nommée, choisis pour que les tronçons demandent à peu près le même effort (leurs boîtes, plus une boîte par 40 m à marcher). Chaque tronçon porte les numéros qu'il couvre, par exemple « Rue de la Porte Saint Martin 2/4 (n° 17 à 21 et 28 à 44) ». Un tracé découpé s'arrête 25 m après la première et la dernière boîte. Avec 1, la rue reste entière mais son tracé s'arrête aussi à ses boîtes, sans les longueurs de route où il n'y en a pas (Rue des Vignettes). Dans un plan déjà enregistré, une rue attribuée passe à la même personne avec tous ses tronçons ; à l'inverse, les tronçons d'une rue retirée de `troncons.json` redeviennent la rue entière. Une rue découpée ne peut pas avoir de comptage sur place dans `corrections.json`.
+
 C'est une estimation : logements vacants, commerces ou boîtes groupées peuvent la faire varier de quelques unités par rue.

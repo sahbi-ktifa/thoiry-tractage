@@ -23,6 +23,18 @@ function loadState() {
     return {persons: [], activeId: null};
 }
 
+// A street cut into sections since the plan was saved stays with its person, as all its sections, and the
+// sections of a street joined again since then become the whole street.
+function keepKnownStreets(person) {
+    const known = person.streets.flatMap((id) => {
+        if (streetById.has(id)) return [id];
+        const whole = id.replace(/_t\d+$/, '');
+        if (streetById.has(whole)) return [whole];
+        return streets.filter((s) => s.rue_id === id).map((s) => s.id);
+    });
+    person.streets = [...new Set(known)];
+}
+
 function save() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
 }
@@ -337,9 +349,7 @@ function importPlan(file) {
     file.text().then((text) => {
         const plan = JSON.parse(text);
         if (!Array.isArray(plan.persons)) throw new Error('format');
-        plan.persons.forEach((p) => {
-            p.streets = p.streets.filter((id) => streetById.has(id));
-        });
+        plan.persons.forEach(keepKnownStreets);
         state = {persons: plan.persons, activeId: plan.activeId || plan.persons[0]?.id || null};
         save();
         render();
@@ -382,9 +392,8 @@ fetch('data/rues.geojson')
     .then((data) => {
         streets = data.features.map((feature) => ({...feature.properties, feature}));
         streets.forEach((s) => streetById.set(s.id, s));
-        state.persons.forEach((p) => {
-            p.streets = p.streets.filter((id) => streetById.has(id));
-        });
+        state.persons.forEach(keepKnownStreets);
+        save();
         buildMap();
         bindControls();
         render();

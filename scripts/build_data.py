@@ -11,9 +11,14 @@ Sources, downloaded by scripts/download.sh into raw/:
 A building's dwellings are shared between the addresses inside it. An address with no building, or in a building
 with no dwelling count, counts one mailbox. Dwellings of a building without address go to the address placed on the
 whole parcel holding it (a farm, an estate), else to the nearest address.
+
+A street listed in troncons.json is drawn only from its first to its last mailbox, and cut into that many sections
+at crossings with named roads, each with about the same work: its mailboxes plus WALK_M_PER_BOX metres of walking per
+mailbox.
 """
 
 import csv
+import itertools
 import json
 import math
 import sys
@@ -25,11 +30,15 @@ ROOT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().pare
 RAW = ROOT / "raw"
 OUT = ROOT / "site" / "data" / "rues.geojson"
 CORRECTIONS = ROOT / "corrections.json"
+SECTIONS = ROOT / "troncons.json"
 INSEE = "78616"
 NEAREST_BUILDING_M = 25
 NEAREST_ADDRESS_M = 80
 SAME_PLACE_M = 3
 BUILDING_MIN_BOXES = 5
+WALK_M_PER_BOX = 40
+SECTION_MARGIN_M = 25
+CROSSING_M = 2
 
 LAT0 = math.radians(48.87)
 
@@ -93,6 +102,114 @@ def share(total, parts):
 def number_key(address):
     digits = "".join(ch for ch in address["numero"] if ch.isdigit())
     return int(digits) if digits else 0, address["numero"]
+
+
+def chained(lines, name):
+    pieces = [[tuple(c) for c in line] for line in lines]
+    ends = defaultdict(int)
+    for piece in pieces:
+        ends[piece[0]] += 1
+        ends[piece[-1]] += 1
+    starts = [point for point, count in ends.items() if count == 1]
+    if len(starts) != 2:
+        raise SystemExit(f"troncons.json : {name} n'est pas un tracé d'un seul tenant, impossible de la découper")
+    chain = [starts[0]]
+    while pieces:
+        piece = next((p for p in pieces if chain[-1] in (p[0], p[-1])), None)
+        if piece is None:
+            raise SystemExit(f"troncons.json : {name} n'est pas un tracé d'un seul tenant, impossible de la découper")
+        pieces.remove(piece)
+        chain += (piece if piece[0] == chain[-1] else piece[::-1])[1:]
+    return chain
+
+
+def distance_to_chain(chain, lon, lat):
+    p = xy(lon, lat)
+    return min(segment_distance(p, xy(*a), xy(*b)) for a, b in zip(chain, chain[1:]))
+
+
+def position_on(chain, lon, lat):
+    p = xy(lon, lat)
+    best, best_at, walked = math.inf, 0, 0
+    for a, b in zip(chain, chain[1:]):
+        (ax, ay), (bx, by) = xy(*a), xy(*b)
+        length = math.hypot(bx - ax, by - ay)
+        t = 0 if length == 0 else max(0, min(1, ((p[0] - ax) * (bx - ax) + (p[1] - ay) * (by - ay)) / length ** 2))
+        d = math.hypot(p[0] - ax - t * (bx - ax), p[1] - ay - t * (by - ay))
+        if d < best:
+            best, best_at = d, walked + t * length
+        walked += length
+    return best_at
+
+
+def cut(chain, start, end):
+    part, walked = [], 0
+    for a, b in zip(chain, chain[1:]):
+        length = math.dist(xy(*a), xy(*b))
+        for at in (start, end):
+            if walked <= at <= walked + length and length > 0:
+                t = (at - walked) / length
+                point = (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
+                if not part or point != part[-1]:
+                    part.append(point)
+        if start < walked + length and walked + length < end:
+            part.append(b)
+        walked += length
+    return [[round(c[0], 6), round(c[1], 6)] for c in part]
+
+
+def numbers_text(addresses):
+    numbers = sorted({number_key(a)[0] for a in addresses if number_key(a)[0]})
+    ranges = []
+    for parity in (1, 0):
+        same = [n for n in numbers if n % 2 == parity]
+        if same:
+            ranges.append(str(same[0]) if same[0] == same[-1] else f"{same[0]} à {same[-1]}")
+    return "n° " + " et ".join(ranges) if ranges else "sans numéro"
+
+
+def sections(name, lines, houses, buildings, count, crossing_points):
+    chain = chained(lines, name)
+    placed = sorted(((position_on(chain, a["lon"], a["lat"]), a) for a in houses), key=lambda p: p[0])
+    # Numbering starts where the numbers are lowest, as a distributor reads the street.
+    head = [number_key(a)[0] for _, a in placed[:3]]
+    tail = [number_key(a)[0] for _, a in placed[-3:]]
+    if sum(head) > sum(tail):
+        length = sum(math.dist(xy(*a), xy(*b)) for a, b in zip(chain, chain[1:]))
+        chain = chain[::-1]
+        placed = sorted(((length - at, a) for at, a in placed), key=lambda p: p[0])
+    length = sum(math.dist(xy(*a), xy(*b)) for a, b in zip(chain, chain[1:]))
+    building_at = [(position_on(chain, b["lon"], b["lat"]), b) for b in buildings]
+    crossings = sorted({round(position_on(chain, lon, lat)) for lon, lat in crossing_points
+                        if distance_to_chain(chain, lon, lat) <= CROSSING_M
+                        and placed[0][0] < position_on(chain, lon, lat) < placed[-1][0]})
+
+    def work(start, end):
+        boxes = sum(a["boites"] for at, a in placed if start <= at < end)
+        walked = min(end, placed[-1][0]) - max(start, placed[0][0])
+        return boxes + max(0, walked) / WALK_M_PER_BOX
+
+    # Cut only where another road meets the street, choosing the crossings that share the work best.
+    best = None
+    for chosen in itertools.combinations(crossings, count - 1):
+        limits = [-math.inf, *chosen, math.inf]
+        works = [work(a, b) for a, b in zip(limits, limits[1:])]
+        if any(not any(a <= at < b for at, _ in placed) for a, b in zip(limits, limits[1:])):
+            continue
+        spread = max(works) - min(works)
+        if best is None or spread < best[0]:
+            best = (spread, chosen)
+    if best is None:
+        raise SystemExit(f"troncons.json : {name} n'a pas assez de carrefours pour {count} tronçons "
+                         f"({len(crossings)} carrefours avec des maisons de part et d'autre)")
+
+    limits = [max(0, placed[0][0] - SECTION_MARGIN_M), *best[1], min(length, placed[-1][0] + SECTION_MARGIN_M)]
+    for number, (start, end) in enumerate(zip(limits, limits[1:]), start=1):
+        first, last = number == 1, number == count
+        group = sorted((a for at, a in placed if (first or at >= start) and (last or at < end)), key=number_key)
+        # A building beyond either end of the street goes to the nearest section.
+        inside = sorted((b for at, b in building_at if (first or at >= start) and (last or at < end)), key=number_key)
+        yield number, group, cut(chain, start, end), inside
 
 
 def main():
@@ -193,6 +310,7 @@ def main():
 
     sections_by_street = defaultdict(list)
     sections_by_name = defaultdict(list)
+    road_ends = []
     for feature in json.load(open(RAW / "troncon_de_route.json"))["features"]:
         p = feature["properties"]
         line = feature["geometry"]["coordinates"]
@@ -201,6 +319,11 @@ def main():
         for side in ("gauche", "droite"):
             if p[f"identifiant_voie_ban_{side}"]:
                 sections_by_street[p[f"identifiant_voie_ban_{side}"]].append(line)
+            # Only a named road makes a crossing: unnamed tracks and paths do not split a round.
+            if p[f"nom_voie_ban_{side}"] or p[f"nom_collaboratif_{side}"]:
+                road_ends.append((p[f"identifiant_voie_ban_{side}"],
+                                  normalized(p[f"nom_voie_ban_{side}"] or p[f"nom_collaboratif_{side}"]),
+                                  [part[i][:2] for part in line for i in (0, -1)]))
             for key in (f"nom_voie_ban_{side}", f"nom_collaboratif_{side}"):
                 if p[key]:
                     sections_by_name[normalized(p[key])].append(line)
@@ -213,6 +336,14 @@ def main():
     unknown = set(counted_on_site) - {a[0]["street_name"] for a in by_street.values()}
     if unknown:
         raise SystemExit(f"corrections.json : rue inconnue {sorted(unknown)}")
+    section_counts = json.load(open(SECTIONS, encoding="utf-8"))["rues"]
+    unknown = set(section_counts) - {a[0]["street_name"] for a in by_street.values()}
+    if unknown:
+        raise SystemExit(f"troncons.json : rue inconnue {sorted(unknown)}")
+    both = set(section_counts) & set(counted_on_site)
+    if both:
+        raise SystemExit(f"{sorted(both)} : un comptage sur place vaut pour toute la rue, "
+                         "la retirer de troncons.json ou de corrections.json")
 
     features = []
     for street_id, street_addresses in by_street.items():
@@ -250,6 +381,34 @@ def main():
                 },
             })
         if not houses:
+            continue
+        # A street listed once is not cut, only drawn from its first to its last mailbox.
+        if name in section_counts:
+            if not unique_lines:
+                raise SystemExit(f"troncons.json : {name} n'a pas de tracé, impossible de la découper")
+            count = section_counts[name]
+            crossing_points = [point for road_id, road_name, ends in road_ends
+                               if road_id != street_id and road_name != normalized(name) for point in ends]
+            for number, group, line, inside in sections(name, unique_lines, houses, buildings_here, count,
+                                                        crossing_points):
+                whole = count == 1
+                features.append({
+                    "type": "Feature",
+                    "geometry": {"type": "LineString", "coordinates": line},
+                    "properties": {
+                        "id": street_id if whole else f"{street_id}_t{number}",
+                        "type": "rue",
+                        "nom": name if whole else f"{name} {number}/{count} ({numbers_text(group)})",
+                        "rue": name,
+                        **({} if whole else {"rue_id": street_id}),
+                        "boites": sum(a["boites"] for a in group),
+                        "compte_terrain": False,
+                        "adresses": [{"n": a["numero"], "b": a["boites"]} for a in group],
+                        "immeubles": [b["numero"] for b in inside],
+                        "centre": [round(sum(a["lon"] for a in group) / len(group), 6),
+                                   round(sum(a["lat"] for a in group) / len(group), 6)],
+                    },
+                })
             continue
         if not unique_lines:
             geometry = {"type": "MultiPoint", "coordinates": [[round(a["lon"], 6), round(a["lat"], 6)] for a in houses]}
